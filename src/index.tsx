@@ -44,7 +44,7 @@ const setVolume = callable<[number], Status>("set_volume");
 type Game = { appid: number; name: string; lastPlayed: number; nonSteam?: boolean };
 type Games = { games: Game[]; running: number; error?: string };
 const getGames = callable<[], Games>("games");
-type Stats = { cpu?: number; cpuName?: string; ramUsed?: number; ramTotal?: number; gpus?: { name: string; use: number | null }[]; uptime?: number; game?: string | null; error?: string };
+type Stats = { cpu?: number; cpuName?: string; ramUsed?: number; ramTotal?: number; gpus?: { name: string; use: number | null }[]; uptime?: number; game?: string | null; gameId?: number; error?: string };
 const getStats = callable<[], Stats>("stats");
 type AudioDevice = { id: string; name: string; kind: number };
 type Audio = { default?: string; devices?: AudioDevice[]; error?: string };
@@ -71,6 +71,12 @@ declare const appStore: any;
 const deckRunning = (): DeckApp[] => {
   try { return (SteamUIStore?.RunningApps ?? []).filter((a: any) => a?.appid).map((a: any) => ({ appid: a.appid, name: a.display_name })); }
   catch { return []; }
+};
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+// The PC as the Deck's Remote Play knows it, from the game's per-client data (its client id).
+const remoteClient = (appid: number, host?: string): string | undefined => {
+  const clients = (deckOverview(appid)?.per_client_data ?? []).filter((c: any) => c.clientid && c.clientid !== "0");
+  return (clients.find((c: any) => c.client_name?.toLowerCase() === host?.toLowerCase()) ?? clients[0])?.clientid;
 };
 const resumeOnDeck = (appid: number) => {
   Navigation.CloseSideMenus();
@@ -227,6 +233,25 @@ function Content() {
     if (r.error) toaster.toast({ title: "PC Remote", body: r.error });
     resumeOnDeck(appid);
   };
+  // The game runs on the PC but the Deck is not streaming it: start the stream of that game,
+  // wait for it to show up on the Deck, then put it on screen. The PC's game goes on top first
+  // and again once the stream starts (otherwise Steam streams the desktop).
+  const resumeFromPc = async (appid: number) => {
+    const client = remoteClient(appid, status.host);
+    if (!client) { await command("/game/focus"); openGame(appid); return; }  // the Deck does not know it: its page offers Stream
+    await command("/game/focus");
+    Navigation.CloseSideMenus();
+    SteamClient.Apps.StreamGame(appid, client, 0);
+    for (let i = 0; i < 30 && !deckRunning().some((a) => a.appid === appid); i++) await sleep(500);
+    if (!deckRunning().some((a) => a.appid === appid)) {
+      toaster.toast({ title: "PC Remote", body: "The stream did not start: try Stream on the game's page." });
+      openGame(appid);
+      return;
+    }
+    resumeOnDeck(appid);
+    await sleep(1500);
+    await command("/game/focus");
+  };
   const [stats, setStats] = useState<Stats>({});
   const [audio, setAudioState] = useState<Audio>({});
   const loadStats = async () => setStats(await getStats());
@@ -328,7 +353,10 @@ function Content() {
         )}
         {notice && <Notice kind="info">{notice}</Notice>}
         {deckApp && <WideTile icon={FiPlay} label={`Resume ${deckApp.name}`} t="ok" onClick={() => resume(deckApp.appid)} />}
-        {!deckApp && online && stats.game && (
+        {!deckApp && online && stats.game && stats.gameId ? (
+          <WideTile icon={FiPlay} label={`Resume ${stats.game}`} t="ok" onClick={() => resumeFromPc(stats.gameId!)} />
+        ) : !deckApp && online && stats.game && (
+          // An agent from before 1.2.1 does not say which game: it can only bring the window forward.
           <WideTile icon={FiMonitor} label="Bring the game to the front" t="steam"
             onClick={() => run("/game/focus", "Game brought to the front on the PC")} />
         )}
@@ -353,8 +381,8 @@ function Content() {
               // The Deck only knows the PC's non-Steam games while Steam runs there.
               ? toaster.toast({ title: "PC Remote", body: "Open Steam on the PC first: non-Steam games show up on the Deck only while it runs." })
               : deckApp?.appid === g.appid ? resume(g.appid)
-              // Already running on the PC: put it on top first, so the new stream captures the game.
-              : g.appid === games!.running ? command("/game/focus").finally(() => openGame(g.appid))
+              // Already running on the PC: stream it straight away, with its window on top.
+              : g.appid === games!.running ? resumeFromPc(g.appid)
               : openGame(g.appid)} />
         ))}
       </CollapsibleSection>

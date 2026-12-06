@@ -12,7 +12,7 @@
 #   GET  /audio                  -> {"default","devices":[{"id","name","kind"}]}: active outputs
 #   POST /audio/default?id=      -> makes that output the default (all roles)
 #   POST /game/focus             -> brings the running game's window to the front (Steam captures only what is on top)
-#   GET  /stats                  -> {"cpu","ramUsed","ramTotal","gpus":[{"name","use"}],"uptime","game"}: measured per request
+#   GET  /stats                  -> {"cpu","ramUsed","ramTotal","gpus":[{"name","use"}],"uptime","game","gameId"}: measured per request
 param(
     [int]$Port = 47990,
     [string]$ConfigDir = (Join-Path $env:APPDATA 'pc-remote')
@@ -272,7 +272,8 @@ $script:cpuName = ((Get-ItemProperty 'HKLM:\HARDWARE\DESCRIPTION\System\CentralP
 function Stats {
     $ram = [PcStats]::Ram()
     @{ cpu = [PcStats]::Cpu(); cpuName = $script:cpuName; ramUsed = $ram[0]; ramTotal = $ram[1]; gpus = @(Gpus)
-       uptime = [int64]([PcStats]::GetTickCount64() / 1000); game = (RunningGame) }
+       uptime = [int64]([PcStats]::GetTickCount64() / 1000); game = (RunningGame)
+       gameId = [int64](Get-ItemProperty 'HKCU:\Software\Valve\Steam' -ErrorAction SilentlyContinue).RunningAppID }
 }
 
 function Status {
