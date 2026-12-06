@@ -6,7 +6,9 @@ turn the screen off or put the PC to sleep without walking to the desk.
 
 At a glance it also shows the PC's **live CPU, GPU and RAM use** (each GPU Windows has
 running, so a laptop's MUX switch shows) and lets you **switch the audio output** (speakers,
-headphones, TV) from the Deck.
+headphones, TV) from the Deck. When a dropped connection leaves the stream playing in the
+background, **Resume** brings the game back, and **Apps on the Deck** keeps the remote apps
+you choose (Moonlight, AnyDesk, Steam Link…) one press away.
 
 ## Quick start
 
@@ -32,7 +34,7 @@ Done: the panel shows your PC as **Online**. To update later, run both steps aga
 (the token stays the same).
 
 <p align="center">
-  <img src="docs/screenshots/panel-v1.1.0.png" width="360" alt="The whole PC Remote panel on the Steam Deck: status card (LEGION-5I online, address, Steam open, volume muted, on for 1d 22h) with meters for the i7-12700H, RAM, Iris Xe and RTX 3060; Games on the PC with Spider-Man, Zelda (non-Steam, artwork set on the Deck), Clair Obscur and The Last of Us; Close Steam; volume slider, Unmute and the Output picker; Turn off the screen; Sleep, Restart and Shut down; and Edit, Add, Remove for PCs">
+  <img src="docs/screenshots/panel-resume-apps.png" width="360" alt="The whole PC Remote panel on the Steam Deck: status card (LEGION-5I online, address, Steam open, volume 0%, playing The Legend of Zelda: Ocarina of Time, on for 1d 23h) with meters for the i7-12700H, RAM, Iris Xe and RTX 3060; Bring the game to the front; Games on the PC with Zelda (non-Steam, Playing), Spider-Man, Clair Obscur and The Last of Us; Apps on the Deck with AnyDesk and Choose apps; Close Steam; volume slider, Mute and the Output picker; Turn off the screen; Sleep, Restart and Shut down; and Edit, Add, Remove for PCs">
 </p>
 
 ## What it does
@@ -42,11 +44,17 @@ Done: the panel shows your PC as **Online**. To update later, run both steps aga
 | **Status** | Online / Offline / Connecting at a glance, with the PC's address, whether Steam is open, the volume, the game running and how long the PC has been on; live meters for the CPU (by model), each GPU Windows has running, and RAM |
 | **Games on the PC** | The Steam games installed on the PC and its non-Steam shortcuts (emulators, launchers), last played first, with a *Playing* badge on the running one. Collapsed by default; pressing a game opens its page in the Deck's library, where Steam offers **Stream** (the game already running on the PC is brought to the front first, so the stream captures it) |
 | **Resume** | Shown under the status card while the Deck has a game running or streaming. After a dropped connection the stream can keep playing in the background while Steam's library offers only Stream: Resume brings the game to the front on the PC and back on screen on the Deck. When only the PC is playing, *Bring the game to the front* puts its window on top there |
+| **Apps on the Deck** | Apps installed on the Deck that you pick yourself (Moonlight, AnyDesk, Steam Link…), one press away from the panel. *Choose apps* lists the chosen ones and searches the Deck's library (Steam games and non-Steam shortcuts); shortcuts show what they run (Flatpak id or program) to tell same-named ones apart. Saved on the Deck, the same for every PC |
 | **Steam** | Open Steam, or close it when it is running |
 | **Volume** | A slider for the PC's speakers, a Mute / Unmute button, and **Output** to switch the default device (speakers, headphones, TV) |
 | **Screen** | Turn the PC's screen off (moving the mouse or a key wakes it) |
 | **Power** | Sleep, Restart, Shut down, each asking to confirm first |
 | **PCs** | Edit, add or remove PCs, switch between them when you have more than one, and choose which games each PC shows |
+
+<p align="center">
+  <img src="docs/screenshots/app-picker.png" width="640" alt="Choose apps on the Steam Deck: AnyDesk (Non-Steam, com.anydesk.Anydesk) turned on under Shown on the panel, and a search for moonlight listing two Moonlight shortcuts told apart by what they run: moonlight_lsfg.AppImage and com.moonlight_stream.Moonlight">
+  <br><sub><i>Choose apps</i>: the chosen apps first, then a search of the Deck's library. Shortcuts with the same name show what they run.</sub>
+</p>
 
 - Only the games list collapses (its header shows how many games are installed); the Deck
   remembers whether you keep it open.

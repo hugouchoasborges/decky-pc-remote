@@ -1,6 +1,8 @@
 """PC Remote backend: keeps the list of PCs and relays commands to the PC Remote agent over HTTP."""
+import glob
 import json
 import os
+import re
 import socket
 import time
 import urllib.error
@@ -21,6 +23,7 @@ def _load() -> dict:
         data = {}
     data.setdefault("pcs", [])
     data.setdefault("selected", 0)
+    data.setdefault("apps", [])  # Deck apps pinned to the panel: [{"appid", "name"}], same for every PC
     return data
 
 
@@ -51,6 +54,56 @@ def _discover(port: int = 47990, wait: float = 1.5) -> list:
     finally:
         s.close()
     return list(found.values())
+
+
+def _vdf_shortcuts(b: bytes) -> list:
+    """Entries of a binary shortcuts.vdf (0x00 map, 0x01 string, 0x02 int32, 0x07 int64, 0x08 end)."""
+    out, cur, depth, i = [], None, 0, 0
+    while i < len(b):
+        t = b[i]; i += 1
+        if t == 8:
+            depth -= 1
+            if depth == 1 and cur is not None:
+                out.append(cur); cur = None
+            continue
+        j = b.index(0, i); key = b[i:j].decode("utf-8", "replace").lower(); i = j + 1
+        if t == 0:
+            depth += 1
+            if depth == 2:
+                cur = {}
+        elif t == 1:
+            j = b.index(0, i); val = b[i:j].decode("utf-8", "replace"); i = j + 1
+            if cur is not None:
+                cur[key] = val
+        elif t == 2:
+            val = int.from_bytes(b[i:i + 4], "little"); i += 4
+            if cur is not None:
+                cur[key] = val
+        elif t == 7:
+            i += 8
+        else:
+            break
+    return out
+
+
+def _shortcut_targets() -> dict:
+    """What each non-Steam shortcut on the Deck runs, short: the Flatpak id or the program's file name.
+    Tells apart shortcuts with the same name in the app picker."""
+    found = {}
+    for f in glob.glob(os.path.expanduser("~/.local/share/Steam/userdata/*/config/shortcuts.vdf")):
+        try:
+            with open(f, "rb") as fh:
+                entries = _vdf_shortcuts(fh.read())
+        except (OSError, ValueError):
+            continue
+        for e in entries:
+            if not e.get("appid"):
+                continue
+            cmd = f"{e.get('exe', '')} {e.get('launchoptions', '')}"
+            flatpak = re.search(r"(?<![\w.-])([a-z0-9_-]+(?:\.[A-Za-z0-9_-]+){2,})(?![\w.-])", cmd) if "flatpak" in cmd else None
+            exe = re.findall(r'"([^"]+)"', e.get("exe", "")) or [e.get("exe", "")]
+            found[str(e["appid"])] = flatpak.group(1) if flatpak else os.path.basename(exe[0].strip())
+    return found
 
 
 def _call(pc: dict, method: str, path: str) -> dict:
@@ -119,6 +172,15 @@ class Plugin:
         data["selected"] = index
         _save(data)
         return data
+
+    async def save_apps(self, apps: list) -> dict:
+        data = _load()
+        data["apps"] = [{"appid": int(a["appid"]), "name": str(a.get("name", ""))} for a in apps if a.get("appid")]
+        _save(data)
+        return data
+
+    async def shortcut_targets(self) -> dict:
+        return _shortcut_targets()
 
     async def discover(self) -> list:
         return _discover()

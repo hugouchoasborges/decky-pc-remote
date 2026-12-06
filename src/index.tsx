@@ -23,18 +23,21 @@ import { callable, definePlugin, toaster } from "@decky/api";
 import { useEffect, useRef, useState } from "react";
 import { FaDesktop } from "react-icons/fa";
 import { FaSteam } from "react-icons/fa";
-import { FiClock, FiEdit2, FiEyeOff, FiHeadphones, FiSpeaker, FiKey, FiLogOut, FiMonitor, FiMoon, FiPlay, FiPlus, FiPower, FiRotateCw, FiSettings, FiTrash2, FiVolume2, FiVolumeX, FiWifi } from "react-icons/fi";
+import { FiClock, FiEdit2, FiEyeOff, FiGrid, FiHeadphones, FiSpeaker, FiKey, FiLogOut, FiMonitor, FiMoon, FiPlay, FiPlus, FiPower, FiRotateCw, FiSettings, FiTrash2, FiVolume2, FiVolumeX, FiWifi } from "react-icons/fi";
 import { MdOutlineTv } from "react-icons/md";
 import { CardState, Meter, CollapsibleSection, GameRow, Notice, PanelStyles, Section, StatusCard, TileRow, WideTile } from "./ui";
 
 type Pc = { name: string; host: string; port: number; token: string; hidden?: number[] }; // hidden: app ids left off the panel
-type Config = { pcs: Pc[]; selected: number };
+type DeckApp = { appid: number; name: string };
+type Config = { pcs: Pc[]; selected: number; apps?: DeckApp[] }; // apps: Deck apps pinned to the panel
 type Status = { host?: string; steam?: boolean; volume?: number; muted?: boolean; error?: string; moved_to?: string };
 
 const getConfig = callable<[], Config>("get_config");
 const savePc = callable<[number, Pc], Config>("save_pc");
 const removePc = callable<[number], Config>("remove_pc");
 const selectPc = callable<[number], Config>("select_pc");
+const saveApps = callable<[DeckApp[]], Config>("save_apps");
+const shortcutTargets = callable<[], Record<string, string>>("shortcut_targets");
 const getStatus = callable<[], Status>("status");
 const command = callable<[string], Status & { ok?: boolean }>("command");
 const setVolume = callable<[number], Status>("set_volume");
@@ -63,7 +66,8 @@ const openGame = (appid: number) => { Navigation.CloseSideMenus(); Navigation.Na
 // stream can keep going (its sound plays) while Steam's main running app is left at 0, so the
 // library offers only Stream and never Resume: resumeOnDeck puts the game back in front.
 declare const SteamUIStore: any;
-type DeckApp = { appid: number; name: string };
+declare const collectionStore: any;
+declare const appStore: any;
 const deckRunning = (): DeckApp[] => {
   try { return (SteamUIStore?.RunningApps ?? []).filter((a: any) => a?.appid).map((a: any) => ({ appid: a.appid, name: a.display_name })); }
   catch { return []; }
@@ -73,6 +77,68 @@ const resumeOnDeck = (appid: number) => {
   SteamUIStore.SetRunningApp(appid);
   SteamUIStore.NavigateToRunningApp(false);
 };
+
+// Apps installed on the Deck (Steam games and non-Steam shortcuts), for the picker.
+const NON_STEAM = 1073741824;
+const deckLibrary = (): (DeckApp & { nonSteam: boolean })[] => {
+  try {
+    const seen = new Set<number>();
+    return [...(collectionStore.localGamesCollection?.allApps ?? []), ...(collectionStore.allAppsCollection?.allApps ?? []).filter((a: any) => a.app_type === NON_STEAM)]
+      .filter((a: any) => a?.appid && !seen.has(a.appid) && seen.add(a.appid))
+      .map((a: any) => ({ appid: a.appid, name: a.display_name, nonSteam: a.app_type === NON_STEAM }))
+      .sort((a: DeckApp, b: DeckApp) => a.name.localeCompare(b.name));
+  } catch { return []; }
+};
+const deckOverview = (appid: number) => { try { return appStore.GetAppOverviewByAppID(appid); } catch { return null; } };
+// Starts a Deck app as its Play button would (the game id, not the app id, for shortcuts).
+const launchOnDeck = (appid: number) => {
+  const o = deckOverview(appid);
+  if (!o) { toaster.toast({ title: "PC Remote", body: "This app is no longer on the Deck: remove it in Choose apps." }); return; }
+  Navigation.CloseSideMenus();
+  SteamClient.Apps.RunGame(String(o.m_gameid ?? appid), "", -1, 100);
+};
+
+// Picks the Deck apps shown in the panel. The library is large (shortcut tools add hundreds),
+// so it starts with the chosen apps and lists others only when searched.
+function AppPickerModal({ initial, onSave, closeModal }: { initial: DeckApp[]; onSave: (apps: DeckApp[]) => void; closeModal?: () => void }) {
+  const [chosen, setChosen] = useState<DeckApp[]>(initial);
+  const [query, setQuery] = useState("");
+  const library = useRef(deckLibrary()).current;
+  const [targets, setTargets] = useState<Record<string, string>>({});
+  useEffect(() => { shortcutTargets().then(setTargets).catch(() => {}); }, []);
+  const q = query.trim().toLowerCase();
+  const results = q ? library.filter((a) => a.name.toLowerCase().includes(q) && !chosen.some((c) => c.appid === a.appid)).slice(0, 25) : [];
+  const toggle = (app: DeckApp, on: boolean) =>
+    setChosen((list) => on ? [...list, { appid: app.appid, name: app.name }] : list.filter((c) => c.appid !== app.appid));
+  // Non-Steam shortcuts show what they run, so two with the same name can be told apart.
+  const kind = (appid: number) => library.find((a) => a.appid === appid)?.nonSteam
+    ? `Non-Steam · ${targets[String(appid)] ?? appid}` : "Steam";
+  return (
+    <ModalRoot onCancel={closeModal}>
+      <DialogHeader>Apps on the Deck</DialogHeader>
+      <DialogBody>
+        <Field label="Shown on the panel" description={chosen.length ? "Turn an app off to take it off the panel." : "None yet: search for one below."} />
+        {chosen.map((a) => (
+          <ToggleField key={a.appid} label={a.name} description={deckOverview(a.appid) ? kind(a.appid) : "Not on the Deck anymore"}
+            checked onChange={(on) => toggle(a, on)} />
+        ))}
+        <Field label="Search the Deck's library" childrenLayout="below" childrenContainerWidth="max">
+          <TextField value={query} onChange={(e) => setQuery(e?.target?.value ?? "")} style={{ width: "100%" }} />
+        </Field>
+        {q && !results.length && <Field label="No app matches" />}
+        {results.map((a) => (
+          <ToggleField key={a.appid} label={a.name} description={kind(a.appid)} checked={false} onChange={(on) => toggle(a, on)} />
+        ))}
+      </DialogBody>
+      <DialogFooter>
+        <Focusable style={{ display: "flex", gap: "8px" }} flow-children="row">
+          <DialogButton onClick={closeModal}>Cancel</DialogButton>
+          <DialogButton onClick={() => { onSave(chosen); closeModal?.(); }}>Save</DialogButton>
+        </Focusable>
+      </DialogFooter>
+    </ModalRoot>
+  );
+}
 
 const EMPTY: Pc = { name: "", host: "", port: 47990, token: "" };
 
@@ -194,6 +260,11 @@ function Content() {
     volTimer.current = window.setTimeout(async () => apply(await setVolume(v)), 200);
   };
 
+  const chooseApps = () => {
+    Navigation.CloseSideMenus();
+    showModal(<AppPickerModal initial={config.apps ?? []} onSave={async (apps) => setConfig(await saveApps(apps))} />);
+  };
+
   const edit = async (index: number) => {
     // The games list only exists for the PC being shown, so only its form offers to hide games.
     let list: Game[] | undefined;
@@ -287,6 +358,14 @@ function Content() {
               : openGame(g.appid)} />
         ))}
       </CollapsibleSection>
+
+      <Section title="Apps on the Deck" icon={FiGrid} t="neutral">
+        {(config.apps ?? []).map((a) => (
+          <GameRow key={a.appid} appid={a.appid} name={a.name} nonSteam={deckOverview(a.appid)?.app_type === NON_STEAM}
+            playing={deckApp?.appid === a.appid} onClick={() => launchOnDeck(a.appid)} />
+        ))}
+        <WideTile icon={FiEdit2} label={config.apps?.length ? "Choose apps" : "Add apps from the Deck"} t="neutral" onClick={chooseApps} />
+      </Section>
 
       <Section title="Steam" icon={FaSteam} t="steam">
         {status.steam

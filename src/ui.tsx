@@ -111,7 +111,7 @@ export function StatusCard({ state, title, lines, meters }: { state: CardState; 
   return (
     <PanelSectionRow>
       <div style={{
-        width: "100%", boxSizing: "border-box", borderRadius: 10, padding: "12px 12px 6px",
+        width: "100%", boxSizing: "border-box", borderRadius: 10, padding: "12px 12px 6px", marginBottom: 8, // room for the tiles below it
         background: alpha(tone[t], 0.1), border: `1px solid ${alpha(tone[t], 0.35)}`,
       }}>
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
