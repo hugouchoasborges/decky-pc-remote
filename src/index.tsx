@@ -59,6 +59,21 @@ const outputIcon = (kind?: number) => kind === 3 || kind === 5 ? FiHeadphones : 
 // Opens the game's own page in the Deck's library, where Steam offers Stream / Play.
 const openGame = (appid: number) => { Navigation.CloseSideMenus(); Navigation.Navigate(`/library/app/${appid}`); };
 
+// The apps the Deck has running, a Remote Play stream included. After a dropped connection the
+// stream can keep going (its sound plays) while Steam's main running app is left at 0, so the
+// library offers only Stream and never Resume: resumeOnDeck puts the game back in front.
+declare const SteamUIStore: any;
+type DeckApp = { appid: number; name: string };
+const deckRunning = (): DeckApp[] => {
+  try { return (SteamUIStore?.RunningApps ?? []).filter((a: any) => a?.appid).map((a: any) => ({ appid: a.appid, name: a.display_name })); }
+  catch { return []; }
+};
+const resumeOnDeck = (appid: number) => {
+  Navigation.CloseSideMenus();
+  SteamUIStore.SetRunningApp(appid);
+  SteamUIStore.NavigateToRunningApp(false);
+};
+
 const EMPTY: Pc = { name: "", host: "", port: 47990, token: "" };
 
 const discover = callable<[], { name: string; host: string; port: number }[]>("discover");
@@ -138,7 +153,14 @@ function Content() {
     setStatus(r);
     if (r.moved_to) setNotice(`The PC's IP changed: found again at ${r.moved_to}`);
   };
-  const refresh = async () => apply(await getStatus());
+  const [deckApp, setDeckApp] = useState<DeckApp | undefined>();
+  const refresh = async () => { setDeckApp(deckRunning()[0]); apply(await getStatus()); };
+  // Steam on the PC captures only the window on top: bring the game forward, then show it on the Deck.
+  const resume = async (appid: number) => {
+    const r = await command("/game/focus");
+    if (r.error) toaster.toast({ title: "PC Remote", body: r.error });
+    resumeOnDeck(appid);
+  };
   const [stats, setStats] = useState<Stats>({});
   const [audio, setAudioState] = useState<Audio>({});
   const loadStats = async () => setStats(await getStats());
@@ -234,6 +256,11 @@ function Content() {
           <Notice kind="error">No answer. Is the PC on, on the same network, with the agent running?</Notice>
         )}
         {notice && <Notice kind="info">{notice}</Notice>}
+        {deckApp && <WideTile icon={FiPlay} label={`Resume ${deckApp.name}`} t="ok" onClick={() => resume(deckApp.appid)} />}
+        {!deckApp && online && stats.game && (
+          <WideTile icon={FiMonitor} label="Bring the game to the front" t="steam"
+            onClick={() => run("/game/focus", "Game brought to the front on the PC")} />
+        )}
       </PanelSection>
 
       <CollapsibleSection id="games" title="Games on the PC" icon={FiPlay} t="ok" initiallyCollapsed onExpand={loadGames}
@@ -254,6 +281,9 @@ function Content() {
             onClick={() => g.nonSteam && !status.steam
               // The Deck only knows the PC's non-Steam games while Steam runs there.
               ? toaster.toast({ title: "PC Remote", body: "Open Steam on the PC first: non-Steam games show up on the Deck only while it runs." })
+              : deckApp?.appid === g.appid ? resume(g.appid)
+              // Already running on the PC: put it on top first, so the new stream captures the game.
+              : g.appid === games!.running ? command("/game/focus").finally(() => openGame(g.appid))
               : openGame(g.appid)} />
         ))}
       </CollapsibleSection>

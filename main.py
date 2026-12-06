@@ -131,7 +131,7 @@ class Plugin:
 
     async def command(self, path: str) -> dict:
         allowed = {"/steam/open", "/steam/close", "/screen/off", "/power/suspend",
-                   "/power/shutdown", "/power/restart", "/mute"}
+                   "/power/shutdown", "/power/restart", "/mute", "/game/focus"}
         if path not in allowed:
             return {"error": "unknown command"}
         return _request("POST", path)

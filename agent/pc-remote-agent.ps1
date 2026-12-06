@@ -11,6 +11,7 @@
 #   POST /mute                   -> toggles mute
 #   GET  /audio                  -> {"default","devices":[{"id","name","kind"}]}: active outputs
 #   POST /audio/default?id=      -> makes that output the default (all roles)
+#   POST /game/focus             -> brings the running game's window to the front (Steam captures only what is on top)
 #   GET  /stats                  -> {"cpu","ramUsed","ramTotal","gpus":[{"name","use"}],"uptime","game"}: measured per request
 param(
     [int]$Port = 47990,
@@ -122,6 +123,20 @@ public static class PcPower {
     // Turns the displays off (they wake on mouse/keyboard input). The PC keeps running.
     public static void ScreenOff() { PostMessage((IntPtr)0xFFFF, 0x0112, (IntPtr)0xF170, (IntPtr)2); }
 }
+public static class PcWindow {
+    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+    [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int cmd);
+    [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
+    [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+    // Windows lets a background process take the foreground only right after a key press: tap Alt around it.
+    public static bool Focus(IntPtr h) {
+        keybd_event(0x12, 0, 0, UIntPtr.Zero);
+        if (IsIconic(h)) ShowWindow(h, 9);
+        bool ok = SetForegroundWindow(h);
+        keybd_event(0x12, 0, 2, UIntPtr.Zero);
+        return ok;
+    }
+}
 '@
 
 function SteamExe {
@@ -222,6 +237,12 @@ function RunningGame {
     }
     $script:gameCache[$id]
 }
+# The game's window: the windowed process Steam injected its overlay into (Steam and non-Steam games alike).
+function GameWindow {
+    Get-Process | Where-Object { $_.MainWindowHandle -ne 0 } | Where-Object {
+        try { $_.Modules.ModuleName -match '^gameoverlayrenderer(64)?\.dll$' } catch { $false }
+    } | Select-Object -First 1
+}
 # Each running GPU with its 3D engine use since the previous request (Windows' GPU Engine counters,
 # the numbers Task Manager shows), so it works for any vendor and follows the MUX switch.
 $script:gpuCat = $null; $script:gpuPrev = $null
@@ -280,6 +301,11 @@ function Handle($method, $path, $query) {
         }
         'POST /mute' { [PcAudio]::Mute(-not [PcAudio]::Muted()); return Status }
         'GET /stats' { return Stats }
+        'POST /game/focus' {
+            $p = GameWindow
+            if (-not $p) { return @{ error = 'No game window found on the PC' } }
+            return @{ ok = [PcWindow]::Focus($p.MainWindowHandle); window = $p.MainWindowTitle }
+        }
         'GET /audio' { return AudioDevices }
         'POST /audio/default' {
             $id = [string]$query['id']

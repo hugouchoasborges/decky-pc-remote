@@ -40,7 +40,8 @@ Done: the panel shows your PC as **Online**. To update later, run both steps aga
 | Section | Controls |
 |---|---|
 | **Status** | Online / Offline / Connecting at a glance, with the PC's address, whether Steam is open, the volume, the game running and how long the PC has been on; live meters for the CPU (by model), each GPU Windows has running, and RAM |
-| **Games on the PC** | The Steam games installed on the PC and its non-Steam shortcuts (emulators, launchers), last played first, with a *Playing* badge on the running one. Collapsed by default; pressing a game opens its page in the Deck's library, where Steam offers **Stream** |
+| **Games on the PC** | The Steam games installed on the PC and its non-Steam shortcuts (emulators, launchers), last played first, with a *Playing* badge on the running one. Collapsed by default; pressing a game opens its page in the Deck's library, where Steam offers **Stream** (the game already running on the PC is brought to the front first, so the stream captures it) |
+| **Resume** | Shown under the status card while the Deck has a game running or streaming. After a dropped connection the stream can keep playing in the background while Steam's library offers only Stream: Resume brings the game to the front on the PC and back on screen on the Deck. When only the PC is playing, *Bring the game to the front* puts its window on top there |
 | **Steam** | Open Steam, or close it when it is running |
 | **Volume** | A slider for the PC's speakers, a Mute / Unmute button, and **Output** to switch the default device (speakers, headphones, TV) |
 | **Screen** | Turn the PC's screen off (moving the mouse or a key wakes it) |
