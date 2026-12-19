@@ -1,6 +1,6 @@
 {
   "name": "decky-pc-remote",
-  "version": "1.0.0",
+  "version": "1.3.0",
   "description": "Control your Windows PC (Steam, power, screen, volume) from the Steam Deck's Quick Access Menu",
   "type": "module",
   "scripts": {

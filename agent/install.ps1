@@ -3,8 +3,14 @@
 # - copies the agent to %APPDATA%\pc-remote
 # - registers a logon task that starts it hidden in your session, and starts it now
 # - opens the port in Windows Firewall for private networks (asks for admin once)
-param([int]$Port = 47990)
+param([int]$Port = 47990, [switch]$EnableTailscale)
 $ErrorActionPreference = 'Stop'
+if ($EnableTailscale) {
+    $tailscaleAdapter = Get-NetAdapter -IncludeHidden | Where-Object {
+        $_.Name -match 'Tailscale' -or $_.InterfaceDescription -match 'Tailscale'
+    } | Select-Object -First 1
+    if (-not $tailscaleAdapter) { throw 'Install and connect Tailscale before using -EnableTailscale.' }
+}
 $dir = Join-Path $env:APPDATA 'pc-remote'
 New-Item -ItemType Directory -Force $dir | Out-Null
 $tokenFile = Join-Path $dir 'token.txt'
@@ -46,7 +52,16 @@ if (-not (Get-NetFirewallRule -DisplayName $rule -ErrorAction SilentlyContinue))
 if (-not (Get-NetFirewallRule -DisplayName $ruleUdp -ErrorAction SilentlyContinue)) {
     $cmds += "New-NetFirewallRule -DisplayName '$ruleUdp' -Direction Inbound -Protocol UDP -LocalPort $Port -Profile Private -Action Allow"
 }
-if ($cmds) { Start-Process powershell -Verb RunAs -Wait -ArgumentList '-NoProfile', '-Command', ($cmds -join '; ') }
+if ($EnableTailscale) {
+    $alias = $tailscaleAdapter.Name.Replace("'", "''")
+    $tsRule = "PC Remote Agent Tailscale ($Port)"
+    $cmds += "Get-NetFirewallRule -DisplayName '$tsRule' -ErrorAction SilentlyContinue | Remove-NetFirewallRule"
+    $cmds += "New-NetFirewallRule -DisplayName '$tsRule' -Direction Inbound -Protocol TCP -LocalPort $Port -InterfaceAlias '$alias' -RemoteAddress '100.64.0.0/10','fd7a:115c:a1e0::/48' -Profile Any -Action Allow"
+}
+if ($cmds) {
+    $process = Start-Process powershell -Verb RunAs -Wait -PassThru -ArgumentList '-NoProfile', '-Command', ('$ErrorActionPreference = ''Stop''; ' + ($cmds -join '; '))
+    if ($process.ExitCode -ne 0) { throw 'Windows Firewall configuration failed.' }
+}
 
 $ips = (Get-NetIPAddress -AddressFamily IPv4 | Where-Object { $_.PrefixOrigin -in 'Dhcp', 'Manual' -and $_.IPAddress -notlike '169.*' }).IPAddress
 Write-Host "PC Remote agent running on port $Port"

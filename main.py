@@ -1,5 +1,6 @@
 """PC Remote backend: keeps the list of PCs and relays commands to the PC Remote agent over HTTP."""
 import glob
+import asyncio
 import json
 import os
 import re
@@ -106,11 +107,15 @@ def _shortcut_targets() -> dict:
     return found
 
 
-def _call(pc: dict, method: str, path: str) -> dict:
+def _call(pc: dict, method: str, path: str, timeout: float = TIMEOUT) -> dict:
     url = f"http://{pc['host']}:{int(pc.get('port') or 47990)}{path}"
     req = urllib.request.Request(url, method=method, headers={"X-Token": pc.get("token", "")})
-    with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
+    with urllib.request.urlopen(req, timeout=timeout) as r:
         return json.loads(r.read() or b"{}")
+
+
+# Successful alternate routes are retried against the primary periodically.
+_routes = {}
 
 
 def _request(method: str, path: str) -> dict:
@@ -118,34 +123,81 @@ def _request(method: str, path: str) -> dict:
     pcs = data["pcs"]
     if not pcs:
         return {"error": "No PC configured"}
-    i = min(data["selected"], len(pcs) - 1)
-    pc = pcs[i]
-    try:
-        res = _call(pc, method, path)
-        if res.get("host") and pc.get("hostname") != res["host"]:
-            pc["hostname"] = res["host"]  # remembered to find the PC again by name
-            _save(data)
-        return res
-    except urllib.error.HTTPError as e:
-        return {"error": "Invalid token" if e.code == 401 else f"Error {e.code}"}
-    except Exception as e:  # offline, timeout, refused: maybe the IP changed (DHCP)
-        decky.logger.info(f"{method} {pc['host']}{path}: {e}")
-    wanted = (pc.get("hostname") or pc.get("name") or "").lower()
-    for d in _discover(int(pc.get("port") or 47990)):
-        if d["name"].lower() == wanted and d["host"] != pc["host"]:
-            decky.logger.info(f"{wanted} moved {pc['host']} -> {d['host']}")
-            pc["host"] = d["host"]
-            _save(data)
+    pc = pcs[min(data["selected"], len(pcs) - 1)]
+    primary, alternate = pc.get("host"), pc.get("tailscaleHost")
+    hosts = list(dict.fromkeys(h for h in (primary, alternate) if h))
+    key = (primary, alternate, pc.get("port"), pc.get("token"))
+    cached = _routes.get(key)
+    if cached and cached[1] > time.monotonic() and cached[0] in hosts:
+        hosts.remove(cached[0])
+        hosts.insert(0, cached[0])
+    auth_error = False
+    for host in hosts:
+        target = dict(pc, host=host)
+        try:
+            # Never retry a command after sending it. Probe before choosing its route.
+            if method != "GET":
+                _call(target, "GET", "/status", 1.5)
+            else:
+                res = _call(target, method, path, 1.5 if len(hosts) > 1 else TIMEOUT)
+        except urllib.error.HTTPError as e:
+            auth_error = auth_error or e.code == 401
+            if e.code != 401:
+                return {"error": f"Error {e.code}"}
+            continue
+        except (OSError, ValueError):
+            continue
+        if not cached or cached[0] != host or cached[1] <= time.monotonic():
+            _routes[key] = (host, time.monotonic() + 15)
+        if method != "GET":
             try:
-                res = _call(pc, method, path)
-                res["moved_to"] = d["host"]  # the panel tells the player the PC was found again
-                return res
-            except Exception:
-                break
-    return {"error": "PC offline"}
+                return _call(target, method, path)
+            except urllib.error.HTTPError as e:
+                return {"error": f"Error {e.code}"}
+            except (OSError, ValueError):
+                return {"error": "Command response unavailable; check PC state"}
+        if res.get("host") and pc.get("hostname") != res["host"]:
+            pc["hostname"] = res["host"]
+            _save(data)
+        if path == "/status":
+            res["connection"] = "Tailscale" if host == alternate else "Primary"
+        return res
+    # Broadcast discovery is LAN-only. Verify the token before saving a new address.
+    wanted = (pc.get("hostname") or pc.get("name") or "").lower()
+    for found in _discover(int(pc.get("port") or 47990)):
+        if found["name"].lower() != wanted or found["host"] in hosts:
+            continue
+        target = dict(pc, host=found["host"])
+        try:
+            _call(target, "GET", "/status", 1.5)
+        except (OSError, ValueError):
+            continue
+        pc["host"] = found["host"]
+        _save(data)
+        return _request(method, path)
+    return {"error": "Invalid token" if auth_error else "PC offline"}
+
+
+def _test_pc(pc: dict) -> dict:
+    results = []
+    for label, host in (("Primary", pc.get("host")), ("Tailscale", pc.get("tailscaleHost"))):
+        if not host:
+            continue
+        try:
+            _call(dict(pc, host=host), "GET", "/status", 3)
+            results.append(f"{label}: connected")
+        except urllib.error.HTTPError as e:
+            results.append(f"{label}: invalid token" if e.code == 401 else f"{label}: HTTP {e.code}")
+        except (OSError, ValueError):
+            results.append(f"{label}: unreachable")
+    return {"message": " Â· ".join(results) or "Enter an address"}
+
 
 
 class Plugin:
+    async def test_pc(self, pc: dict) -> dict:
+        return await asyncio.to_thread(_test_pc, pc)
+
     async def get_config(self) -> dict:
         return _load()
 

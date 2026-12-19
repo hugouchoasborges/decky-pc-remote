@@ -147,7 +147,18 @@ Every HTTP request needs the header `X-Token: <token>`.
 
 Local network only. The firewall rules cover private networks, and the token is the only
 protection, so don't forward the port to the internet. To reach the PC away from home, put the
-PC and the Deck on a VPN such as Tailscale and add the PC with its VPN address.
+PC and the Deck on a VPN such as Tailscale.
+
+In **PCs → Add/Edit**, enter the local IP or hostname as the primary address
+and the Tailscale IP or MagicDNS name as the optional Tailscale address.
+Use **Test connection** to verify both addresses and the token. The plugin
+automatically uses the available address and shows the active route in Status.
+Network search uses LAN broadcast and does not discover devices across Tailscale.
+
+On Windows, after connecting Tailscale, run the installer with
+`-EnableTailscale` to add a firewall rule limited to the Tailscale adapter
+and Tailscale address ranges. The installer requests administrator approval.
+For the release installer, use `powershell -ExecutionPolicy Bypass -File .\PCRemote-Setup.ps1 -EnableTailscale`.
 
 ## Releasing
 

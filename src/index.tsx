@@ -27,12 +27,13 @@ import { FiClock, FiEdit2, FiEyeOff, FiGrid, FiHeadphones, FiSpeaker, FiKey, FiL
 import { MdOutlineTv } from "react-icons/md";
 import { CardState, Meter, CollapsibleSection, GameRow, Notice, PanelStyles, Section, StatusCard, TileRow, WideTile } from "./ui";
 
-type Pc = { name: string; host: string; port: number; token: string; hidden?: number[] }; // hidden: app ids left off the panel
+type Pc = { name: string; host: string; port: number; token: string; tailscaleHost?: string; hidden?: number[] }; // hidden: app ids left off the panel
 type DeckApp = { appid: number; name: string };
 type Config = { pcs: Pc[]; selected: number; apps?: DeckApp[] }; // apps: Deck apps pinned to the panel
-type Status = { host?: string; steam?: boolean; volume?: number; muted?: boolean; error?: string; moved_to?: string };
+type Status = { host?: string; steam?: boolean; volume?: number; muted?: boolean; error?: string; moved_to?: string; connection?: string };
 
 const getConfig = callable<[], Config>("get_config");
+const testPc = callable<[Pc], { message: string }>("test_pc");
 const savePc = callable<[number, Pc], Config>("save_pc");
 const removePc = callable<[number], Config>("remove_pc");
 const selectPc = callable<[number], Config>("select_pc");
@@ -156,6 +157,7 @@ function PcEditModal({ initial, games, onSave, closeModal }: { initial: Pc; game
   const [hidden, setHidden] = useState<number[]>(initial.hidden ?? []);
   const [name, setName] = useState(initial.name);
   const [host, setHost] = useState(initial.host);
+  const [tailscaleHost, setTailscaleHost] = useState(initial.tailscaleHost ?? "");
   const [port, setPort] = useState(String(initial.port || 47990));
   const [token, setToken] = useState(initial.token);
   const [found, setFound] = useState<string>("");
@@ -178,6 +180,9 @@ function PcEditModal({ initial, games, onSave, closeModal }: { initial: Pc; game
         <Field label="PC's IP or name" childrenLayout="below" childrenContainerWidth="max">
           <TextField value={host} onChange={(e) => setHost(e?.target?.value ?? "")} style={{ width: "100%" }} />
         </Field>
+        <Field label="Tailscale IP or MagicDNS name" description="Optional. Used automatically if the primary address is unavailable." childrenLayout="below" childrenContainerWidth="max">
+          <TextField value={tailscaleHost} onChange={(e) => setTailscaleHost(e?.target?.value ?? "")} style={{ width: "100%" }} />
+        </Field>
         <Field label="Port" childrenLayout="below" childrenContainerWidth="max">
           <TextField value={port} onChange={(e) => setPort(e?.target?.value ?? "")} style={{ width: "100%" }} />
         </Field>
@@ -199,9 +204,14 @@ function PcEditModal({ initial, games, onSave, closeModal }: { initial: Pc; game
       <DialogFooter>
         <Focusable style={{ display: "flex", gap: "8px" }} flow-children="row">
           <DialogButton onClick={search}>Search the network</DialogButton>
+          <DialogButton disabled={!valid} onClick={async () => {
+            setFound("Testing…");
+            try { setFound((await testPc({ name, host: host.trim(), tailscaleHost: tailscaleHost.trim(), port: Number(port) || 47990, token: token.trim() })).message); }
+            catch { setFound("Connection test failed"); }
+          }}>Test connection</DialogButton>
           <DialogButton onClick={closeModal}>Cancel</DialogButton>
           <DialogButton disabled={!valid} onClick={() => {
-            onSave({ name: name.trim() || host.trim(), host: host.trim(), port: Number(port) || 47990, token: token.trim(), hidden });
+            onSave({ name: name.trim() || host.trim(), host: host.trim(), tailscaleHost: tailscaleHost.trim(), port: Number(port) || 47990, token: token.trim(), hidden });
             closeModal?.();
           }}>Save</DialogButton>
         </Focusable>
@@ -334,7 +344,7 @@ function Content() {
             />
           </PanelSectionRow>
         )}
-        <StatusCard state={state} title={pc.name} lines={[
+        <StatusCard state={state} title={online && status.connection ? `${pc.name} · ${status.connection}` : pc.name} lines={[
           [FiWifi, "Address", `${pc.host}:${pc.port || 47990}`],
           [FaSteam, "Steam", online ? (status.steam ? "Open" : "Closed") : "—"],
           [status.muted ? FiVolumeX : FiVolume2, "Volume", volumeText],
